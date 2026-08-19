@@ -1,0 +1,29 @@
+diff --color -Naur a/Quake/sys_sdl_unix.c b/Quake/sys_sdl_unix.c
+--- a/Quake/sys_sdl_unix.c	2026-08-11 08:27:13.000000000 +0100
++++ b/Quake/sys_sdl_unix.c	2026-08-16 22:44:28.722515880 +0100
+@@ -394,12 +394,12 @@
+ 
+ qboolean Sys_GetGOGQuakeDir (char *path, size_t pathsize)
+ {
+-	return false;
++	return (size_t) q_snprintf (path, pathsize, "/usr/share/quake1") < pathsize;
+ }
+ 
+ qboolean Sys_GetGOGQuakeEnhancedDir (char *path, size_t pathsize)
+ {
+-	return false;
++	return (size_t) q_snprintf (path, pathsize, "/usr/share/quake1-enhanced") < pathsize;
+ }
+ 
+ qboolean Sys_GetGOGQuakeEnhancedUserDir (char *path, size_t pathsize)
+@@ -797,9 +797,7 @@
+ 	if (!stdinIsATTY)
+ 		Sys_Printf("Terminal input not available.\n");
+ 
+-	memset (cwd, 0, sizeof(cwd));
+-	Sys_GetBasedir(host_parms->argv[0], cwd, sizeof(cwd));
+-	host_parms->basedir = cwd;
++	host_parms->basedir = "/usr/share/ironwail";
+ 	host_parms->exedir = Sys_GetExeDir ();
+ #ifndef DO_USERDIRS
+ 	host_parms->userdir = host_parms->basedir; /* code elsewhere relies on this ! */

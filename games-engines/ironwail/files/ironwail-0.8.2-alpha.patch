@@ -1,0 +1,31 @@
+Gentoo generates .vis files for translucent liquids by default, so change the
+engine's default alpha values to make this effective out of the box. If a .vis
+file is missing or the map defines its own values, this change won't do anything
+anyway. These new defaults are from the enhanced 2021 Quake release.
+
+-- Chewi
+
+--- a/Quake/gl_rmain.c
++++ b/Quake/gl_rmain.c
+@@ -73,7 +73,7 @@
+ cvar_t	r_pos = {"r_pos","0",CVAR_NONE};
+ cvar_t	r_fullbright = {"r_fullbright","0",CVAR_NONE};
+ cvar_t	r_lightmap = {"r_lightmap","0",CVAR_NONE};
+-cvar_t	r_wateralpha = {"r_wateralpha","1",CVAR_ARCHIVE};
++cvar_t	r_wateralpha = {"r_wateralpha","0.666",CVAR_ARCHIVE};
+ cvar_t	r_litwater = {"r_litwater","1",CVAR_NONE};
+ cvar_t	r_dynamic = {"r_dynamic","1",CVAR_ARCHIVE};
+ cvar_t	r_novis = {"r_novis","0",CVAR_ARCHIVE};
+@@ -121,9 +121,9 @@
+ 
+ cvar_t	gl_zfix = {"gl_zfix", "1", CVAR_ARCHIVE}; // QuakeSpasm z-fighting fix
+ 
+-cvar_t	r_lavaalpha = {"r_lavaalpha","0",CVAR_NONE};
+-cvar_t	r_telealpha = {"r_telealpha","0",CVAR_NONE};
+-cvar_t	r_slimealpha = {"r_slimealpha","0",CVAR_NONE};
++cvar_t	r_lavaalpha = {"r_lavaalpha","0.85",CVAR_ARCHIVE};
++cvar_t	r_telealpha = {"r_telealpha","0.666",CVAR_ARCHIVE};
++cvar_t	r_slimealpha = {"r_slimealpha","0.75",CVAR_ARCHIVE};
+ 
+ float	map_wateralpha, map_lavaalpha, map_telealpha, map_slimealpha;
+ float	map_fallbackalpha;
