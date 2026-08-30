@@ -1,0 +1,575 @@
+From d98498f2c02c52a4f931a19df12729c46b1b536c Mon Sep 17 00:00:00 2001
+From: James Le Cuirot <chewi@gentoo.org>
+Date: Sat, 29 Aug 2026 23:17:45 +0100
+Subject: [PATCH 1/2] jsh2color: Support Quake 1 as well as Hexen 2
+
+The original jscolour still exists for Quake 1, but it is slower, has build
+issues with recent compilers, produces dark spots in some areas, and is now
+unmaintained.
+
+While supporting both at runtime is awkward without C++ (ericw-tools does this),
+relatively few changes are needed to support both at build time.
+
+You can choose a Quake 1 build with `make GAME=quake1`. The object files are
+separated to avoid cross contamination in the final binaries.
+
+diff --git a/common/bspfile.h b/common/bspfile.h
+index 6ffbe678c..1b93d916a 100644
+--- a/common/bspfile.h
++++ b/common/bspfile.h
+@@ -22,7 +22,12 @@
+ 
+ // upper design bounds
+ 
++#ifdef QUAKE1
++#define	MAX_MAP_HULLS		4
++#else
+ #define	MAX_MAP_HULLS		8
++#endif
++
+ 
+ #define	MAX_MAP_MODELS		256
+ #define	MAX_MAP_BRUSHES		4096
+diff --git a/utils/jsh2color/Makefile b/utils/jsh2color/Makefile
+index 84da57e45..ab43ca3ee 100644
+--- a/utils/jsh2color/Makefile
++++ b/utils/jsh2color/Makefile
+@@ -28,7 +28,14 @@ OSLIBS:=$(UHEXEN2_TOP)/oslibs
+ include $(UHEXEN2_TOP)/scripts/makefile.inc
+ 
+ # Names of the binaries
+-BINARY:=jsh2colour$(exe_ext)
++BASENAMES:=jsh2colour jscolour
++ifeq ($(GAME),quake1)
++BASENAME:=jscolour
++CFLAGS += -DQUAKE1
++else
++BASENAME:=jsh2colour
++endif
++BINARY:=$(BASENAME)$(exe_ext)
+ 
+ # Compiler flags
+ 
+@@ -128,11 +135,11 @@ endif
+ all : $(BINARY)
+ 
+ # Rules for turning source files into .o files
+-%.o: %.c
++out/$(BASENAME)/%.o: %.c
+ 	$(CC) -c $(CFLAGS) $(INCLUDES) -o $@ $<
+-%.o: $(COMMONDIR)/%.c
++out/$(BASENAME)/%.o: $(COMMONDIR)/%.c
+ 	$(CC) -c $(CFLAGS) $(INCLUDES) -o $@ $<
+-%.o: $(UHEXEN2_SHARED)/%.c
++out/$(BASENAME)/%.o: $(UHEXEN2_SHARED)/%.c
+ 	$(CC) -c $(CFLAGS) $(INCLUDES) -o $@ $<
+ 
+ # Objects
+@@ -154,11 +161,10 @@ OBJECTS= qsnprint.o \
+ 	jscolor.o \
+ 	tyrlite.o
+ 
+-$(BINARY) : $(OBJECTS)
+-	$(LINKER) $(OBJECTS) $(LDFLAGS) $(LDLIBS) -o $@
++$(BINARY) : $(patsubst %,out/$(BASENAME)/%,$(OBJECTS))
++	$(LINKER) $^ $(LDFLAGS) $(LDLIBS) -o $@
+ 
+ clean:
+-	rm -f *.o core
++	rm -f $(patsubst %,out/%/*.o,$(BASENAMES)) core
+ distclean: clean
+-	rm -f $(BINARY)
+-
++	rm -f $(patsubst %,%$(exe_ext),$(BASENAMES))
+diff --git a/utils/jsh2color/entities.c b/utils/jsh2color/entities.c
+index d9d1a9b36..8fc26c780 100644
+--- a/utils/jsh2color/entities.c
++++ b/utils/jsh2color/entities.c
+@@ -268,10 +268,13 @@ void LoadEntities (void)
+ 			if (entity->formula < 0 || entity->formula > 3)
+ 				entity->formula = 0;
+ 
+-			// set some colors based on hexen2 entity classname
++			// set some colors based on quake1/hexen2 entity classname
+ 			if (!q_strncasecmp(entity->classname, "light_flame", 11) ||	/* _large_yellow, _small_yellow */
+ 			    !q_strncasecmp(entity->classname, "light_torch", 11) ||	/* _castle, _rome, _meso, _egypt, _walltorch */
+-			    !q_strcasecmp (entity->classname, "light_gem"))
++			    !q_strcasecmp (entity->classname, "light_gem") ||
++			    !q_strcasecmp (entity->classname, "light_candle") ||
++			    !q_strcasecmp (entity->classname, "light_globe") ||
++			    !q_strcasecmp (entity->classname, "light_lantern"))
+ 			{
+ 				// make it orange
+ 				entity->lightcolor[0] = 255;
+@@ -304,8 +307,13 @@ void LoadEntities (void)
+ 			// number entity->message to be read from strings.txt
+ 			if (strlen(entity->netname))
+ 				printf ("Map name : \"%s\"\n\n", entity->netname);
++#ifdef QUAKE1
++			else if (strlen(entity->message))
++				printf ("Map name : \"%s\"\n\n", entity->message);
++#else
+ 			else if (strlen(entity->message) && atoi(entity->message) > 0)
+ 				printf ("Map name : at line %d in strings.txt\n\n", atoi(entity->message));
++#endif
+ 			else
+ 				printf ("Map name : -- unknown --\n\n");
+ 
+@@ -397,4 +405,3 @@ entity_t *FindEntityWithKeyPair (const char *key, const char *value)
+ 	}
+ 	return NULL;
+ }
+-
+diff --git a/utils/jsh2color/jscolor.c b/utils/jsh2color/jscolor.c
+index 7129818fc..459d5d3c2 100644
+--- a/utils/jsh2color/jscolor.c
++++ b/utils/jsh2color/jscolor.c
+@@ -150,6 +150,386 @@ void FindTexlightColor (int *surf_r, int *surf_g, int *surf_b, const char *texna
+ {
+ 	if (nodefault == false)
+ 	{
++#ifdef QUAKE1
++		if (strncmp(texname, "*lava", 5) == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strncmp(texname, "*slime", 6) == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 255;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "+0butn") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "+0butnn") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "+0button") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "+0floorsw") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "+0planet") == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 255;
++			*surf_b = 255;
++		}
++		else if (strcmp(texname, "+0shoot") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "ceiling4") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "key03_1") == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 255;
++			*surf_b = 255;
++		}
++		else if (strcmp(texname, "tlight09") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 255;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "key03_2") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 255;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "ceil1_1") == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 255;
++			*surf_b = 255;
++		}
++		else if (strcmp(texname, "dem5_3") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "light1_1") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "wizwin1_2") == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 10;
++			*surf_b = 255;
++		}
++		else if (strcmp(texname, "sfloor4_4") == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 255;
++			*surf_b = 255;
++		}
++		else if (strcmp(texname, "tech03_2") == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 255;
++			*surf_b = 255;
++		}
++		else if (strcmp(texname, "+0light01") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "tech06_2") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "light1_2") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "light1_3") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "tlight10") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 255;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "metal5_8") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "light1_5") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "carch03") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "tlight01") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 255;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "tlight02") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 255;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "light1_7") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "tlight03") == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 255;
++			*surf_b = 255;
++		}
++		else if (strcmp(texname, "light1_8") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "tlight05") == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 255;
++			*surf_b = 255;
++		}
++		else if (strcmp(texname, "basebutn3") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "window01_2") == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 10;
++			*surf_b = 255;
++		}
++		else if (strcmp(texname, "window02_1") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "window01_3") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "sliplite") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "slip2") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "slipside") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "tlight07") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 255;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "window01_4") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "key01_1") == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 10;
++			*surf_b = 255;
++		}
++		else if (strcmp(texname, "tlight01_2") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 255;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "key01_2") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 255;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "tele_top") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 255;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "*rift_1") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 255;
++		}
++		else if (strcmp(texname, "htek04_2") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "smwpwin1") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 255;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "sym08_2") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "sym10_2") == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 255;
++			*surf_b = 255;
++		}
++		else if (strcmp(texname, "tlight06") == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 255;
++			*surf_b = 255;
++		}
++		else if (strcmp(texname, "egypt11") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 128;
++			*surf_b = 64;
++		}
++		else if (strcmp(texname, "window2_1") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "window2_2") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "window2_3") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "window2_4") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strncmp(texname, "*blood", 6) == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strncmp(texname, "*viscera", 8) == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "kngygwin") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "meatfetus") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "musclite") == 0)
++		{
++			*surf_r = 255;
++			*surf_g = 10;
++			*surf_b = 10;
++		}
++		else if (strcmp(texname, "trim1_4") == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 255;
++			*surf_b = 255;
++		}
++		else if (strcmp(texname, "trim_kn") == 0)
++		{
++			*surf_r = 10;
++			*surf_g = 255;
++			*surf_b = 255;
++		}
++#else
+ 		if (strncmp(texname, "*lava000", 8) == 0)
+ 		{
+ 			*surf_r = 255;
+@@ -618,6 +998,7 @@ void FindTexlightColor (int *surf_r, int *surf_g, int *surf_b, const char *texna
+ 			*surf_g = 128;
+ 			*surf_b = 64;
+ 		}
++#endif
+ 		else if (external == true)
+ 		{
+ 			FindTexlightColorExt (surf_r, surf_g, surf_b, texname, &tc_list);
+diff --git a/utils/jsh2color/out/jscolour/.gitkeep b/utils/jsh2color/out/jscolour/.gitkeep
+new file mode 100644
+index 000000000..e69de29bb
+diff --git a/utils/jsh2color/out/jsh2colour/.gitkeep b/utils/jsh2color/out/jsh2colour/.gitkeep
+new file mode 100644
+index 000000000..e69de29bb
+diff --git a/utils/jsh2color/tyrlite.c b/utils/jsh2color/tyrlite.c
+index 707bc8df3..a46a807a5 100644
+--- a/utils/jsh2color/tyrlite.c
++++ b/utils/jsh2color/tyrlite.c
+@@ -322,8 +322,9 @@ int main (int argc, char **argv)
+ 
+ 	if (i != argc - 1)
+ 	{
+-		printf ("Usage: jsh2colour [-threads #] [-light num] [-extra] [-dist num]\n"
+-			"\t\t  [-range num] [-nodefault] [-external file] bspfile\n");
++		printf ("Usage: %s [-threads #] [-light num] [-extra] [-dist num]\n"
++			"%*s [-range num] [-nodefault] [-external file] bspfile\n",
++			argv[0], 7 + (int) strlen(argv[0]), "");
+ 		exit(0);
+ 	}
+ 
+-- 
+2.55.0
+
+
+From e7d41e43350b0f15d36337800b9f8735ecd80258 Mon Sep 17 00:00:00 2001
+From: James Le Cuirot <chewi@gentoo.org>
+Date: Mon, 7 Sep 2026 23:30:58 +0100
+Subject: [PATCH 2/2] jsh2color: Work around bad mangle in Dissolution of
+ Eternity's R1M4
+
+
+diff --git a/utils/jsh2color/entities.c b/utils/jsh2color/entities.c
+index 8fc26c780..65658332d 100644
+--- a/utils/jsh2color/entities.c
++++ b/utils/jsh2color/entities.c
+@@ -206,8 +206,11 @@ void LoadEntities (void)
+ 				entity->formula = atoi(com_token);
+ 			else if (!strcmp(key, "mangle"))
+ 			{
+-				if (sscanf(com_token, "%lf %lf %lf", &v[0], &v[1], &v[2]) != 3)
+-					COM_Error ("%s: not 3 values for mangle", __thisfunc__);
++				/* DoE's R1M4 info_intermission has a mangle of just "20":
++				   ED_ParseEpair() zero-fills such short vectors. */
++				v[0] = v[1] = v[2] = 0;
++				if (sscanf(com_token, "%lf %lf %lf", &v[0], &v[1], &v[2]) < 1)
++					COM_Error ("%s: no values for mangle: %s", __thisfunc__, com_token);
+ 
+ 				/* Precalculate the direction vector		*/
+ 				entity->use_mangle = true;
+-- 
+2.55.0
+
