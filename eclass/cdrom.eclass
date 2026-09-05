@@ -225,7 +225,7 @@ cdrom_load_next_cd() {
 		IFS=: read -r -a cdset -d "" <<< "${!var}"
 
 		for i in $(seq ${CDROM_SET:-0} ${CDROM_SET:-$((${#cdset[@]} - 1))}); do
-			local f=${cdset[${i}]} point= node= fs= opts=
+			local f=${cdset[${i}]} point= node= fs= opts= tarargs=()
 
 			if [[ -z ${CDROM_ROOT} ]] ; then
 				while read point node fs opts ; do
@@ -237,9 +237,21 @@ cdrom_load_next_cd() {
 				done <<< "$(get_mounts)"
 			else
 				if [[ -f ${CDROM_ROOT} ]]; then
+					# By default, Linux maps filenames in non-Joliet ISOs to
+					# lower case, but bsdtar doesn't do this at all. This eclass
+					# has some case sensitivity handling, but ideally we want
+					# the casing to be the same. Detect Joliet without requiring
+					# additional tools by comparing the listing with Joliet
+					# enabled and disabled. Then use GNU tar to do the mapping,
+					# if necessary, because bsdtar doesn't support --xform.
+					cmp -s \
+						<(bsdtar -tf "${CDROM_ROOT}" || die) \
+						<(bsdtar -tf "${CDROM_ROOT}" --options 'iso9660:!joliet' || die) \
+						&& tarargs+=( --xform='s:.*:\L&:' )
+
 					rm -rf "${T}/cdrom-root" || die
 					mkdir "${T}/cdrom-root" || die
-					bsdtar -C "${T}/cdrom-root" -xf "${CDROM_ROOT}" || die
+					bsdtar -cf - "@${CDROM_ROOT}" | gtar -C "${T}/cdrom-root" -xf - "${tarargs[@]}" || die
 					orig_cdrom_root=${CDROM_ROOT}
 					CDROM_ROOT=${T}/cdrom-root
 				fi
